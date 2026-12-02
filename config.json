@@ -18,5 +18,11 @@
     "generate_banner_if_missing": true,
     "add_dpad_configs": true,
     "make_touchscreen_optional": true
+  },
+  "keystore": {
+    "path": "",
+    "alias": "",
+    "pass": "",
+    "key_pass": ""
   }
 }
