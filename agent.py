@@ -315,6 +315,10 @@ def main():
         console.print(f"Output File: [bold cyan]{res['output_apk']}[/bold cyan] ({res['size_mb']} MB)")
         if res.get("ai_content", {}).get("copy_path"):
             console.print(f"AI Store Copy: [bold purple]{res['ai_content']['copy_path']}[/bold purple]")
+        if args.adb_install:
+            from core.adb_verifier import install_and_verify_tv_apk
+            adb_res = install_and_verify_tv_apk(Path(res["output_apk"]))
+            console.print(f"[cyan]ADB Install:[/cyan] {adb_res}")
         return
 
     if args.gui:

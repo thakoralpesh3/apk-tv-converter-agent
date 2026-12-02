@@ -310,15 +310,33 @@ class APKEngine:
 
         return output_apk
 
+    def extract_base_from_bundle(self, bundle_path: Path, extract_dir: Path) -> Path:
+        """Extracts the base APK from a split-APK bundle (.apks or .xapk)."""
+        import zipfile
+        if not bundle_path.exists():
+            raise FileNotFoundError(f"Bundle not found: {bundle_path}")
+        extract_dir.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(bundle_path, "r") as zf:
+            apk_members = [m for m in zf.namelist() if m.lower().endswith(".apk")]
+            if not apk_members:
+                raise ValueError(f"No .apk entries found in bundle: {bundle_path.name}")
+            base_candidates = [m for m in apk_members if Path(m).name in ("base.apk", "base-master.apk")]
+            target = base_candidates[0] if base_candidates else max(apk_members, key=lambda m: zf.getinfo(m).file_size)
+            out_apk = extract_dir / Path(target).name
+            with zf.open(target) as src, open(out_apk, "wb") as dst:
+                dst.write(src.read())
+            return out_apk
+
     def sign_and_align(
         self,
         unaligned_apk: Path,
         signed_dir: Path,
-        log_callback: Optional[Callable[[str], None]] = None
+        log_callback: Optional[Callable[[str], None]] = None,
+        keystore_cfg: Optional[dict] = None,
     ) -> Path:
         """
         Zipaligns and signs the APK using uber-apk-signer.
-        Generates production-grade debug/release v1, v2, and v3 signatures.
+        Uses persistent release keystore if configured, else debug v1/v2/v3 signing.
         """
         signed_dir.mkdir(parents=True, exist_ok=True)
         cmd = [
@@ -328,10 +346,16 @@ class APKEngine:
             "-a",
             str(unaligned_apk),
             "--allowResign",
-            
             "-o",
-            str(signed_dir)
+            str(signed_dir),
         ]
+        if keystore_cfg and keystore_cfg.get("path") and Path(keystore_cfg["path"]).expanduser().exists():
+            cmd.extend([
+                "--ks", str(Path(keystore_cfg["path"]).expanduser()),
+                "--ksAlias", keystore_cfg.get("alias", ""),
+                "--ksPass", keystore_cfg.get("pass", ""),
+                "--ksKeyPass", keystore_cfg.get("key_pass", keystore_cfg.get("pass", "")),
+            ])
 
         if log_callback:
             log_callback(f"Executing: {' '.join(cmd)}")
