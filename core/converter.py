@@ -49,7 +49,9 @@ class APKCrossConverter:
         orientation: Optional[str] = None,
         pure_tv: Optional[bool] = None,
         ai_content: bool = True,
-        log_callback: Optional[Callable[[str], None]] = None
+        log_callback: Optional[Callable[[str], None]] = None,
+        include_capacitor: bool = True,
+        include_craft_anything: bool = True
     ) -> Dict[str, Any]:
         """
         Execute full cross-conversion pipeline with Gemini 4 Argon content creation.
@@ -186,6 +188,16 @@ class APKCrossConverter:
             for change in manifest_changes:
                 _log(f"  • {change}")
 
+            if include_capacitor and target_mode in ("tv", "universal"):
+                try:
+                    from core.capacitor_tv_bridge import patch_decoded_capacitor_for_tv
+                    cap_patch = patch_decoded_capacitor_for_tv(decoded_dir)
+                    if cap_patch.get("detected"):
+                        _log(f"  • Patched Capacitor config for TV: {', '.join(cap_patch['patched_files'])}")
+                        manifest_changes.append("Patched Capacitor config for Android TV")
+                except Exception as exc:
+                    _log(f"  [Capacitor] Patch skipped: {exc}")
+
             # Step 5: Rebuild APK
             _log("Phase 3/5: Compiling resources and assembling APK...")
             self.engine.build(decoded_dir, unaligned_apk, log_callback=_log)
@@ -261,6 +273,42 @@ class APKCrossConverter:
             except Exception as e:
                 _log(f"  [Reverse Engineering] Skipped report file: {e}")
 
+            capacitor_result = None
+            if include_capacitor:
+                try:
+                    from core.capacitor_tv_bridge import scaffold_capacitor_tv
+                    cap_out = self.output_dir / f"{pkg_name}_capacitor_tv"
+                    capacitor_result = scaffold_capacitor_tv(
+                        app_name=base_stem,
+                        package_name=pkg_name,
+                        output_dir=cap_out,
+                        decoded_dir=decoded_dir,
+                    )
+                    if capacitor_result.get("status") == "success":
+                        _log(f"  ⚡ Capacitor Android TV project scaffolded: {cap_out.name}")
+                except Exception as exc:
+                    capacitor_result = {"status": "error", "error": str(exc)}
+
+            craft_anything_result = None
+            if include_craft_anything:
+                try:
+                    from core.craft_anything_bridge import craft_apk_tv_blueprint
+                    craft_anything_result = craft_apk_tv_blueprint(
+                        input_apk=input_path,
+                        output_apk=destination_apk,
+                        app_name=base_stem,
+                        package_name=pkg_name,
+                        target_mode=target_mode,
+                        re_report=re_report,
+                        manifest_changes=manifest_changes,
+                        output_dir=self.output_dir,
+                        base_stem=base_stem,
+                    )
+                    if craft_anything_result.get("status") == "success":
+                        _log(f"  🛠️ Craft Anything blueprint generated: {Path(craft_anything_result['blueprint_path']).name}")
+                except Exception as exc:
+                    craft_anything_result = {"status": "error", "error": str(exc)}
+
             _log(f"✓ Success! Output generated: {destination_apk.name} ({apk_size_mb:.2f} MB)")
 
             return {
@@ -275,7 +323,9 @@ class APKCrossConverter:
                 "manifest_changes": manifest_changes,
                 "ai_content": ai_reports,
                 "re_report": re_report,
-                "re_report_path": str(re_file)
+                "re_report_path": str(re_file),
+                "capacitor": capacitor_result,
+                "craft_anything": craft_anything_result
             }
 
         finally:
