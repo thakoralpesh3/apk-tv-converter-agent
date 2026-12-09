@@ -18,3 +18,18 @@ def test_capacitor_tv_and_ree_bridges(tmp_path):
     ree = analyze_artifact(target_path=html, output_dir=tmp_path / "ree")
     assert ree["status"] == "success"
     assert "initTV" in ree["discovered_functions"]
+
+
+def test_fullscreen_main_activity_and_tv_bridge(tmp_path):
+    from core.capacitor_tv_bridge import _inject_tv_bridge, _write_fullscreen_main_activity
+
+    www = tmp_path / "www"
+    www.mkdir()
+    (www / "index.html").write_text("<html><body></body></html>")
+    _inject_tv_bridge(www)
+    assert "capacitor-tv-bridge.js" in (www / "index.html").read_text()
+
+    android = tmp_path / "android"
+    _write_fullscreen_main_activity(android, "com.test.tv", True)
+    java = (android / "app/src/main/java/com/test/tv/MainActivity.java").read_text()
+    assert "onShowCustomView" in java and "dispatchKeyEvent" in java

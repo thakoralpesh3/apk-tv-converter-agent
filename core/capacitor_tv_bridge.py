@@ -105,6 +105,115 @@ def scaffold_capacitor_tv(
     }
 
 
+def _inject_tv_bridge(www_dir: Path) -> None:
+    bridge = Path("/home/alpesh/capacitor-ott-apps/capacitor-tv-bridge.js")
+    idx = www_dir / "index.html"
+    if bridge.exists() and idx.exists():
+        shutil.copy2(bridge, www_dir / "capacitor-tv-bridge.js")
+        html = idx.read_text(encoding="utf-8", errors="ignore")
+        if "capacitor-tv-bridge.js" not in html and "</body>" in html:
+            idx.write_text('<script src="capacitor-tv-bridge.js"></script>\n</body>'.join(html.rsplit("</body>", 1)), encoding="utf-8")
+
+
+def _write_fullscreen_main_activity(android_dir: Path, package_name: str, is_tv: bool) -> None:
+    pkg_path = android_dir / "app" / "src" / "main" / "java" / Path(*package_name.split("."))
+    pkg_path.mkdir(parents=True, exist_ok=True)
+    orient = "ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED" if is_tv else "ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE"
+    (pkg_path / "MainActivity.java").write_text(f"""package {package_name};
+
+import android.content.pm.ActivityInfo;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.widget.FrameLayout;
+import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebChromeClient;
+
+public class MainActivity extends BridgeActivity {{
+    private View customView;
+    private WebChromeClient.CustomViewCallback customViewCallback;
+    private FrameLayout fullscreenContainer;
+    private int originalSystemUiVisibility;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {{
+        super.onCreate(savedInstanceState);
+        WebView wv = getBridge().getWebView();
+        if (wv != null) {{
+            WebSettings ws = wv.getSettings();
+            ws.setMediaPlaybackRequiresUserGesture(false);
+            ws.setDomStorageEnabled(true);
+            ws.setJavaScriptEnabled(true);
+            ws.setSupportMultipleWindows(false);
+            ws.setJavaScriptCanOpenWindowsAutomatically(false);
+            wv.setFocusable(true);
+            wv.setFocusableInTouchMode(true);
+            wv.requestFocus();
+            wv.setWebChromeClient(new BridgeWebChromeClient(getBridge()) {{
+                @Override
+                public void onShowCustomView(View view, CustomViewCallback callback) {{
+                    if (customView != null) onHideCustomView();
+                    customView = view;
+                    customViewCallback = callback;
+                    ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+                    originalSystemUiVisibility = decor.getSystemUiVisibility();
+                    fullscreenContainer = new FrameLayout(MainActivity.this);
+                    fullscreenContainer.setBackgroundColor(Color.BLACK);
+                    fullscreenContainer.setFocusable(true);
+                    fullscreenContainer.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                    decor.addView(fullscreenContainer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                    decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                    setRequestedOrientation({orient});
+                    fullscreenContainer.requestFocus();
+                }}
+                @Override
+                public void onHideCustomView() {{
+                    if (customView == null) return;
+                    ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+                    if (fullscreenContainer != null) {{ decor.removeView(fullscreenContainer); fullscreenContainer = null; }}
+                    decor.setSystemUiVisibility(originalSystemUiVisibility);
+                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                    if (customViewCallback != null) {{ customViewCallback.onCustomViewHidden(); customViewCallback = null; }}
+                    customView = null;
+                    WebView webView = getBridge().getWebView();
+                    if (webView != null) webView.requestFocus();
+                }}
+            }});
+        }}
+    }}
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {{
+        int code = event.getKeyCode();
+        if (code == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP) {{
+            if (customView != null) {{
+                WebView wv = getBridge().getWebView();
+                if (wv != null && wv.getWebChromeClient() != null) wv.getWebChromeClient().onHideCustomView();
+                return true;
+            }}
+            WebView wv = getBridge().getWebView();
+            if (wv != null) {{
+                wv.evaluateJavascript("(function(){{ return window.__capHandleBack ? window.__capHandleBack() : 'EXIT'; }})();", val -> {{
+                    if (val == null || val.contains("EXIT")) runOnUiThread(() -> finish());
+                }});
+                return true;
+            }}
+        }}
+        if (event.getAction() == KeyEvent.ACTION_DOWN && (code == 85 || code == 126 || code == 127 || code == 90 || code == 89)) {{
+            WebView wv = getBridge().getWebView();
+            if (wv != null) {{ wv.evaluateJavascript("window.__capMediaKey && window.__capMediaKey(" + code + ");", null); return true; }}
+        }}
+        return super.dispatchKeyEvent(event);
+    }}
+}}
+""", encoding="utf-8")
+
+
 def build_capacitor_apk(
     source_dir: Path,
     app_name: str,
@@ -138,6 +247,7 @@ def build_capacitor_apk(
     shutil.copytree(source_dir, www_dir)
     if logo_path and logo_path.exists():
         shutil.copy2(logo_path, www_dir / "logo.png")
+    _inject_tv_bridge(www_dir)
 
     cap_cfg = {
         "appId": package_name,
@@ -159,6 +269,7 @@ def build_capacitor_apk(
     if not android_dir.exists():
         subprocess.run(["npx", "cap", "add", "android"], cwd=str(project_dir), env=env, check=True)
     subprocess.run(["npx", "cap", "sync", "android"], cwd=str(project_dir), env=env, check=True)
+    _write_fullscreen_main_activity(android_dir, package_name, is_tv)
 
     res_dir = android_dir / "app" / "src" / "main" / "res"
     if logo_path and logo_path.exists():
