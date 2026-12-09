@@ -129,6 +129,7 @@ def main():
     parser.add_argument("--adb-install", action="store_true", help="Install converted APK on connected ADB device and verify Leanback")
     parser.add_argument("--capacitor", action=argparse.BooleanOptionalAction, default=True, help="Include Capacitor Android TV project scaffolding & config patching using ~/capacitor (default: enabled)")
     parser.add_argument("--craft-anything", action=argparse.BooleanOptionalAction, default=True, help="Include Craft Anything clean-room blueprint using ~/craft-anything (default: enabled)")
+    parser.add_argument("--reverse-engineer", action=argparse.BooleanOptionalAction, default=True, help="Include Reverse-Engineer-Everything analysis using ~/reverse-engineer-everything (default: enabled)")
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8877)), help="Port for web dashboard")
 
     args = parser.parse_args()
@@ -312,7 +313,8 @@ def main():
             ai_content=not args.no_ai,
             log_callback=lambda msg: console.print(f"  [dim]{escape(msg)}[/dim]"),
             include_capacitor=args.capacitor,
-            include_craft_anything=args.craft_anything
+            include_craft_anything=args.craft_anything,
+            include_reverse_engineer=args.reverse_engineer
         )
 
         console.print(f"\n[bold green]✓ Conversion Successful![/bold green]")
@@ -321,6 +323,8 @@ def main():
             console.print(f"Capacitor TV: [bold cyan]{res['capacitor']}[/bold cyan]")
         if res.get("craft_anything"):
             console.print(f"Craft Anything: [bold cyan]{res['craft_anything']}[/bold cyan]")
+        if res.get("reverse_engineer_everything"):
+            console.print(f"Reverse-Engineer-Everything: [bold cyan]{res['reverse_engineer_everything']}[/bold cyan]")
         if res.get("ai_content", {}).get("copy_path"):
             console.print(f"AI Store Copy: [bold purple]{res['ai_content']['copy_path']}[/bold purple]")
         if args.adb_install:

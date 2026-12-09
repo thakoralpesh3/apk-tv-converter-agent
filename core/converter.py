@@ -51,7 +51,8 @@ class APKCrossConverter:
         ai_content: bool = True,
         log_callback: Optional[Callable[[str], None]] = None,
         include_capacitor: bool = True,
-        include_craft_anything: bool = True
+        include_craft_anything: bool = True,
+        include_reverse_engineer: bool = True
     ) -> Dict[str, Any]:
         """
         Execute full cross-conversion pipeline with Gemini 4 Argon content creation.
@@ -309,6 +310,19 @@ class APKCrossConverter:
                 except Exception as exc:
                     craft_anything_result = {"status": "error", "error": str(exc)}
 
+            reverse_engineer_result = None
+            if include_reverse_engineer:
+                try:
+                    from core.reverse_engineer_everything_bridge import analyze_artifact
+                    reverse_engineer_result = analyze_artifact(
+                        target_path=decoded_dir,
+                        output_dir=self.output_dir,
+                    )
+                    if reverse_engineer_result.get("status") == "success":
+                        _log("  🔎 Reverse-Engineer-Everything analysis report generated")
+                except Exception as exc:
+                    reverse_engineer_result = {"status": "error", "error": str(exc)}
+
             _log(f"✓ Success! Output generated: {destination_apk.name} ({apk_size_mb:.2f} MB)")
 
             return {
@@ -325,7 +339,8 @@ class APKCrossConverter:
                 "re_report": re_report,
                 "re_report_path": str(re_file),
                 "capacitor": capacitor_result,
-                "craft_anything": craft_anything_result
+                "craft_anything": craft_anything_result,
+                "reverse_engineer_everything": reverse_engineer_result
             }
 
         finally:
